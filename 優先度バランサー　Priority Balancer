@@ -1,0 +1,158 @@
+// Priority Balancer - Fixed Version
+// 優先度バランサー（修正版）
+
+console.log("=== Priority Balancer (Fixed) Started ===");
+
+// タスクを取得
+const allTasks = rtm.getTasks();
+const incompleteTasks = allTasks.filter(task => !task.isCompleted());
+
+// 優先度の定数（数値ベース）
+const PRIORITY_HIGH = 1;
+const PRIORITY_MEDIUM = 2;
+const PRIORITY_LOW = 3;
+const PRIORITY_NONE = 0;
+
+// 現在の優先度分布を分析
+const priorityDistribution = {
+  [PRIORITY_HIGH]: [],
+  [PRIORITY_MEDIUM]: [],
+  [PRIORITY_LOW]: [],
+  [PRIORITY_NONE]: []
+};
+
+incompleteTasks.forEach(task => {
+  const priority = task.getPriority();
+  // 確実に数値に変換
+  const priorityValue = typeof priority === 'number' ? priority : PRIORITY_NONE;
+  priorityDistribution[priorityValue].push(task);
+});
+
+// 統計情報
+const totalTasks = incompleteTasks.length;
+const highCount = priorityDistribution[PRIORITY_HIGH].length;
+const mediumCount = priorityDistribution[PRIORITY_MEDIUM].length;
+const lowCount = priorityDistribution[PRIORITY_LOW].length;
+const noneCount = priorityDistribution[PRIORITY_NONE].length;
+
+console.log("=== Current Priority Distribution ===");
+console.log(`Total incomplete tasks: ${totalTasks}`);
+console.log(`High: ${highCount} (${Math.round(highCount/totalTasks*100)}%)`);
+console.log(`Medium: ${mediumCount} (${Math.round(mediumCount/totalTasks*100)}%)`);
+console.log(`Low: ${lowCount} (${Math.round(lowCount/totalTasks*100)}%)`);
+console.log(`None: ${noneCount} (${Math.round(noneCount/totalTasks*100)}%)`);
+
+// 期限に基づく優先度調整（数値ベース）
+const today = new Date();
+const tomorrow = new Date(today);
+tomorrow.setDate(tomorrow.getDate() + 1);
+const nextWeek = new Date(today);
+nextWeek.setDate(nextWeek.getDate() + 7);
+
+let adjustedCount = 0;
+
+// 期限切れタスクを高優先度に
+[...priorityDistribution[PRIORITY_NONE], 
+ ...priorityDistribution[PRIORITY_LOW], 
+ ...priorityDistribution[PRIORITY_MEDIUM]].forEach(task => {
+  const dueDate = task.getDueDate();
+  if (dueDate && dueDate < today) {
+    if (task.getPriority() !== PRIORITY_HIGH) {
+      task.setPriority(PRIORITY_HIGH);
+      adjustedCount++;
+      console.log(`期限切れのため高優先度に: ${task.getName()}`);
+    }
+  }
+});
+
+// 今週中の期限タスクを中優先度に
+[...priorityDistribution[PRIORITY_NONE], 
+ ...priorityDistribution[PRIORITY_LOW]].forEach(task => {
+  const dueDate = task.getDueDate();
+  if (dueDate && dueDate <= nextWeek && dueDate >= today) {
+    if (task.getPriority() === PRIORITY_NONE || task.getPriority() === PRIORITY_LOW) {
+      task.setPriority(PRIORITY_MEDIUM);
+      adjustedCount++;
+      console.log(`今週期限のため中優先度に: ${task.getName()}`);
+    }
+  }
+});
+
+// タスク名に基づく優先度調整
+incompleteTasks.forEach(task => {
+  const taskName = task.getName().toLowerCase();
+  const currentPriority = task.getPriority();
+  
+  // 緊急キーワードチェック
+  const urgentKeywords = ['急', '緊急', 'urgent', 'asap', '今日中', 'すぐ'];
+  const hasUrgentKeyword = urgentKeywords.some(keyword => 
+    taskName.includes(keyword.toLowerCase())
+  );
+  
+  if (hasUrgentKeyword && currentPriority !== PRIORITY_HIGH) {
+    task.setPriority(PRIORITY_HIGH);
+    adjustedCount++;
+    console.log(`緊急キーワードのため高優先度に: ${task.getName()}`);
+  }
+  
+  // 低優先度キーワードチェック
+  const lowKeywords = ['いつか', '暇な時', 'maybelater', 'someday'];
+  const hasLowKeyword = lowKeywords.some(keyword => 
+    taskName.includes(keyword.toLowerCase())
+  );
+  
+  if (hasLowKeyword && currentPriority === PRIORITY_HIGH) {
+    task.setPriority(PRIORITY_LOW);
+    adjustedCount++;
+    console.log(`低優先度キーワードのため低優先度に: ${task.getName()}`);
+  }
+});
+
+// 最終分布の確認
+const finalDistribution = {
+  [PRIORITY_HIGH]: 0,
+  [PRIORITY_MEDIUM]: 0,
+  [PRIORITY_LOW]: 0,
+  [PRIORITY_NONE]: 0
+};
+
+rtm.getTasks().filter(task => !task.isCompleted()).forEach(task => {
+  const priority = task.getPriority();
+  const priorityValue = typeof priority === 'number' ? priority : PRIORITY_NONE;
+  finalDistribution[priorityValue]++;
+});
+
+// レポート作成
+const balanceReport = rtm.getInbox().addTask(`優先度調整完了 - ${new Date().toLocaleDateString('ja-JP')}`);
+balanceReport.addNote(`
+## 🎯 優先度調整レポート
+
+### 📊 調整前の分布
+- 高優先度: ${highCount}件 (${Math.round(highCount/totalTasks*100)}%)
+- 中優先度: ${mediumCount}件 (${Math.round(mediumCount/totalTasks*100)}%)
+- 低優先度: ${lowCount}件 (${Math.round(lowCount/totalTasks*100)}%)
+- 未設定: ${noneCount}件 (${Math.round(noneCount/totalTasks*100)}%)
+
+### ✅ 調整結果
+- 調整タスク数: ${adjustedCount}件
+- 最終高優先度: ${finalDistribution[PRIORITY_HIGH]}件
+- 最終中優先度: ${finalDistribution[PRIORITY_MEDIUM]}件
+- 最終低優先度: ${finalDistribution[PRIORITY_LOW]}件
+- 最終未設定: ${finalDistribution[PRIORITY_NONE]}件
+
+### 📋 次のアクション
+1. 高優先度タスクを優先的に処理
+2. 期限切れタスクの確認
+3. 週次での見直しを実施
+
+---
+生成日時: ${new Date().toLocaleString('ja-JP')}
+`);
+
+console.log("\n=== 最終優先度分布 ===");
+console.log(`高優先度: ${finalDistribution[PRIORITY_HIGH]}件`);
+console.log(`中優先度: ${finalDistribution[PRIORITY_MEDIUM]}件`);
+console.log(`低優先度: ${finalDistribution[PRIORITY_LOW]}件`);
+console.log(`未設定: ${finalDistribution[PRIORITY_NONE]}件`);
+console.log(`調整タスク数: ${adjustedCount}`);
+console.log("=== Priority Balancer (Fixed) Completed ===");
