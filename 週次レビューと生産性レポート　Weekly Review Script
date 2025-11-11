@@ -1,0 +1,192 @@
+// Weekly Review Script - 週次レビューと生産性レポート
+// 今週のタスク完了状況と来週の計画を自動生成します
+
+console.log("=== Weekly Review Script Started ===");
+
+// デバッグ: rtmオブジェクトの構造を確認
+console.log("rtm.Priority structure:", JSON.stringify(rtm.Priority));
+
+// 日付範囲の設定
+const today = new Date();
+const startOfWeek = new Date(today);
+startOfWeek.setDate(today.getDate() - today.getDay()); // 今週の日曜日
+startOfWeek.setHours(0, 0, 0, 0);
+
+const endOfWeek = new Date(startOfWeek);
+endOfWeek.setDate(startOfWeek.getDate() + 6);
+endOfWeek.setHours(23, 59, 59, 999);
+
+const lastWeekStart = new Date(startOfWeek);
+lastWeekStart.setDate(startOfWeek.getDate() - 7);
+
+const lastWeekEnd = new Date(startOfWeek);
+lastWeekEnd.setDate(startOfWeek.getDate() - 1);
+
+// 全タスクを取得
+const allTasks = rtm.getTasks();
+
+// デバッグ: サンプルタスクの優先度値を確認
+if (allTasks.length > 0) {
+  const sampleTask = allTasks[0];
+  console.log("Sample task priority value:", sampleTask.getPriority());
+  console.log("Sample task priority type:", typeof sampleTask.getPriority());
+}
+
+// 正しいキー名で優先度定数を取得
+const Priority = {
+  HIGH: rtm.Priority.High,
+  MEDIUM: rtm.Priority.Medium,
+  LOW: rtm.Priority.Low,
+  NONE: rtm.Priority.NoPriority
+};
+
+console.log("Mapped Priority constants:", Priority);
+
+// 今週の統計
+const thisWeekCompleted = allTasks.filter(task => {
+  const completedDate = task.getCompletedDate();
+  return completedDate && completedDate >= startOfWeek && completedDate <= endOfWeek;
+});
+
+const thisWeekCreated = allTasks.filter(task => {
+  const createdDate = task.getCreatedDate();
+  return createdDate >= startOfWeek && createdDate <= endOfWeek;
+});
+
+const thisWeekOverdue = allTasks.filter(task => {
+  const dueDate = task.getDueDate();
+  return dueDate && dueDate <= today && !task.isCompleted();
+});
+
+// 優先度別統計（修正：正しい定数名を使用）
+const priorityStats = {
+  high: allTasks.filter(task => task.getPriority() === Priority.HIGH && !task.isCompleted()).length,
+  medium: allTasks.filter(task => task.getPriority() === Priority.MEDIUM && !task.isCompleted()).length,
+  low: allTasks.filter(task => task.getPriority() === Priority.LOW && !task.isCompleted()).length,
+  none: allTasks.filter(task => task.getPriority() === Priority.NONE && !task.isCompleted()).length
+};
+
+// タグ別統計
+const tagStats = {};
+allTasks.forEach(task => {
+  if (!task.isCompleted()) {
+    const tags = task.getTags();
+    if (tags) {
+      tags.forEach(tag => {
+        const tagName = tag.getName();
+        tagStats[tagName] = (tagStats[tagName] || 0) + 1;
+      });
+    }
+  }
+});
+
+// リスト別統計
+const listStats = {};
+allTasks.forEach(task => {
+  if (!task.isCompleted()) {
+    const list = task.getList();
+    if (list) {
+      const listName = list.getName();
+      listStats[listName] = (listStats[listName] || 0) + 1;
+    }
+  }
+});
+
+// 週次レポートの作成
+const reportTitle = `週次レポート - ${startOfWeek.toLocaleDateString('ja-JP')} ～ ${endOfWeek.toLocaleDateString('ja-JP')}`;
+
+// レポート用のタスクを作成
+const reportTask = rtm.getInbox().addTask(reportTitle);
+reportTask.addNote(`
+## 📊 今週のタスク統計
+
+### ✅ 完了タスク
+- 今週完了: ${thisWeekCompleted.length} タスク
+- 今週作成: ${thisWeekCreated.length} タスク
+- 完了率: ${thisWeekCreated.length > 0 ? Math.round((thisWeekCompleted.length / thisWeekCreated.length) * 100) : 0}%
+
+### 📋 現在の状況
+- 未完了タスク総数: ${allTasks.filter(t => !t.isCompleted()).length}
+- 期限切れタスク: ${thisWeekOverdue.length}
+- 今週の期限切れ: ${thisWeekOverdue.filter(task => {
+    const dueDate = task.getDueDate();
+    return dueDate && dueDate >= startOfWeek;
+  }).length}
+
+### 🎯 優先度別未完了タスク
+- 高優先度: ${priorityStats.high} タスク
+- 中優先度: ${priorityStats.medium} タスク
+- 低優先度: ${priorityStats.low} タスク
+- 未設定: ${priorityStats.none} タスク
+
+### 🏷️ 主要タグ（上位5つ）
+${Object.entries(tagStats)
+  .sort(([,a], [,b]) => b - a)
+  .slice(0, 5)
+  .map(([tag, count]) => `- ${tag}: ${count} タスク`)
+  .join('\n') || '- タグなし'}
+
+### 📁 リスト別未完了タスク
+${Object.entries(listStats)
+  .sort(([,a], [,b]) => b - a)
+  .slice(0, 5)
+  .map(([list, count]) => `- ${list}: ${count} タスク`)
+  .join('\n')}
+
+### 🎯 来週のアクションアイテム
+1. 期限切れタスクの確認と対応
+2. 高優先度タスクの優先的処理
+3. タグ付けの整理
+4. 次週の計画立案
+
+---
+生成日時: ${new Date().toLocaleString('ja-JP')}
+`);
+
+// 完了タスクの詳細リストを作成（上位10個）
+if (thisWeekCompleted.length > 0) {
+  const completedListTitle = `今週完了タスク一覧 - ${thisWeekCompleted.length}件`;
+  const completedTask = rtm.getInbox().addTask(completedListTitle);
+  
+  const completedDetails = thisWeekCompleted
+    .sort((a, b) => b.getCompletedDate() - a.getCompletedDate())
+    .slice(0, 10)
+    .map((task, index) => `${index + 1}. ${task.getName()} (${task.getCompletedDate().toLocaleDateString('ja-JP')})`)
+    .join('\n');
+  
+  completedTask.addNote(`今週完了したタスク（上位10件）：
+
+${completedDetails}
+
+${thisWeekCompleted.length > 10 ? `... 他${thisWeekCompleted.length - 10}件` : ''}`);
+}
+
+// 期限切れタスクの緊急リスト
+if (thisWeekOverdue.length > 0) {
+  const overdueListTitle = `🚨 期限切れタスク要確認 - ${thisWeekOverdue.length}件`;
+  const overdueTask = rtm.getInbox().addTask(overdueListTitle);
+  
+  const overdueDetails = thisWeekOverdue
+    .sort((a, b) => a.getDueDate() - b.getDueDate())
+    .map((task, index) => {
+      const daysOverdue = Math.floor((today - task.getDueDate()) / (1000 * 60 * 60 * 24));
+      return `${index + 1}. ${task.getName()} (期限: ${task.getDueDate().toLocaleDateString('ja-JP')} - ${daysOverdue}日超過)`;
+    })
+    .join('\n');
+  
+  overdueTask.addNote(`期限切れタスク一覧：
+
+${overdueDetails}
+
+これらのタスクを優先的に処理してください。`);
+  
+  // 優先度設定（修正：正しい定数名を使用）
+  overdueTask.setPriority(Priority.HIGH);
+}
+
+console.log("=== Weekly Review Summary ===");
+console.log(`Report created: ${reportTitle}`);
+console.log(`Completed tasks this week: ${thisWeekCompleted.length}`);
+console.log(`Created tasks this week: ${thisWeekCreated.length}`);
+console.log(`Overdue tasks: ${thisWeekOverdue.length}`);
+console.log("=== Weekly Review Script Completed ===");
