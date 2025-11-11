@@ -1,0 +1,234 @@
+/**
+ * 本日期限のタスクを優先度1（最高優先度）に設定するスクリプト
+ * Remember The Milk MilkScript
+ */
+
+async function setTodayTasksHighPriority() {
+  try {
+    console.log("=== 本日期限タスクの優先度設定を開始 ===");
+    
+    // 本日期限のタスクを取得
+    const todayTasks = await rtm.getTasks('due:today');
+    
+    if (todayTasks.length === 0) {
+      console.log("本日期限のタスクはありません");
+      return;
+    }
+    
+    console.log(`本日期限のタスク数: ${todayTasks.length}個`);
+    
+    let updatedCount = 0;
+    let alreadyHighPriorityCount = 0;
+    let skippedCompleted = 0;
+    let skippedRecurring = 0;
+    
+    // 各タスクを処理
+    for (const task of todayTasks) {
+      try {
+        const currentPriority = task.getPriority();
+        const taskName = task.getName();
+        
+        // 完了済みまたは繰り返しタスクはスキップ
+        if (task.isCompleted()) {
+          console.log(`- スキップ（完了済み）: ${taskName}`);
+          skippedCompleted++;
+          continue;
+        }
+        
+        if (task.isRecurring()) {
+          console.log(`- スキップ（繰り返しタスク）: ${taskName}`);
+          skippedRecurring++;
+          continue;
+        }
+        
+        console.log(`\n処理中: ${taskName}`);
+        console.log(`現在の優先度: ${currentPriority || '未設定'}`);
+        
+        // 優先度をHighに設定
+        if (currentPriority !== rtm.Priority.High) {
+          await task.setPriority(rtm.Priority.High);
+          console.log(`✓ 優先度をHighに設定: ${taskName}`);
+          updatedCount++;
+        } else {
+          console.log(`- すでに優先度High: ${taskName}`);
+          alreadyHighPriorityCount++;
+        }
+        
+      } catch (taskError) {
+        console.error(`タスク更新エラー: ${task.getName()} - ${taskError.message}`);
+        continue; // 次のタスクへ
+      }
+    }
+    
+    // 結果のサマリーを表示
+    console.log("\n=== 処理完了 ===");
+    console.log(`更新したタスク: ${updatedCount}個`);
+    console.log(`すでに優先度Highだったタスク: ${alreadyHighPriorityCount}個`);
+    console.log(`スキップしたタスク（完了済み）: ${skippedCompleted}個`);
+    console.log(`スキップしたタスク（繰り返し）: ${skippedRecurring}個`);
+    console.log(`処理したタスクの総数: ${todayTasks.length}個`);
+    
+    // 詳細レポート
+    console.log("\n=== 本日の高優先度タスク一覧 ===");
+    for (const task of todayTasks) {
+      const tags = task.getTags().join(', ') || 'なし';
+      const list = task.getList() || 'デフォルト';
+      console.log(`・ ${task.getName()}`);
+      console.log(`  リスト: ${list}`);
+      console.log(`  タグ: ${tags}`);
+      console.log(`  優先度: ${task.getPriority()}`);
+    }
+    
+  } catch (mainError) {
+    console.error(`メインエラー: ${mainError.message}`);
+  }
+}
+
+// 拡張版：期限切れタスクも含めて処理する関数
+async function setOverdueAndTodayTasksHighPriority() {
+  try {
+    console.log("=== 期限切れ＋本日期限タスクの優先度設定を開始 ===");
+    
+    // 期限切れまたは本日期限のタスクを取得
+    const urgentTasks = await rtm.getTasks('(due:today or dueBefore:today)');
+    
+    if (urgentTasks.length === 0) {
+      console.log("期限切れまたは本日期限のタスクはありません");
+      return;
+    }
+    
+    console.log(`緊急タスク数: ${urgentTasks.length}個`);
+    
+    let updatedCount = 0;
+    let taggedCount = 0;
+    let skippedCompleted = 0;
+    let skippedRecurring = 0;
+    
+    for (const task of urgentTasks) {
+      try {
+        const currentPriority = task.getPriority();
+        const taskName = task.getName();
+        const dueDate = task.getDueDate();
+        
+        // 完了済みまたは繰り返しタスクはスキップ
+        if (task.isCompleted()) {
+          console.log(`- スキップ（完了済み）: ${taskName}`);
+          skippedCompleted++;
+          continue;
+        }
+        
+        if (task.isRecurring()) {
+          console.log(`- スキップ（繰り返しタスク）: ${taskName}`);
+          skippedRecurring++;
+          continue;
+        }
+        
+        console.log(`\n処理中: ${taskName}`);
+        console.log(`期日: ${dueDate || '未設定'}`);
+        console.log(`現在の優先度: ${currentPriority || '未設定'}`);
+        
+        // 優先度をHighに設定
+        if (currentPriority !== rtm.Priority.High) {
+          await task.setPriority(rtm.Priority.High);
+          console.log(`✓ 優先度をHighに設定: ${taskName}`);
+          updatedCount++;
+        }
+        
+        // 今日の日付を取得（JST）
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+        
+        if (dueDate) {
+          const taskDueDate = new Date(dueDate);
+          taskDueDate.setHours(0, 0, 0, 0);
+          
+          // 期限切れの場合のみ「緊急」タグを追加
+          if (taskDueDate < today) {
+            const currentTags = task.getTags();
+            const hasUrgent = currentTags.some(tag => tag.getName() === "緊急");
+            if (!hasUrgent) {
+              await task.addTags("緊急");
+              console.log(`✓ "緊急"タグを追加（期限切れ）: ${taskName}`);
+              taggedCount++;
+            }
+          }
+        }
+        
+      } catch (taskError) {
+        console.error(`タスク更新エラー: ${task.getName()} - ${taskError.message}`);
+        continue;
+      }
+    }
+    
+    console.log(`\n=== 処理完了 ===`);
+    console.log(`優先度を更新したタスク: ${updatedCount}個`);
+    console.log(`"緊急"タグを追加したタスク: ${taggedCount}個`);
+    console.log(`スキップしたタスク（完了済み）: ${skippedCompleted}個`);
+    console.log(`スキップしたタスク（繰り返し）: ${skippedRecurring}個`);
+    console.log(`処理したタスクの総数: ${urgentTasks.length}個`);
+    
+    // 期限切れタスクと本日タスクの内訳
+    const overdueCount = urgentTasks.filter(task => {
+      // 完了済みまたは繰り返しタスクは除外
+      if (task.isCompleted() || task.isRecurring()) return false;
+      
+      const dueDate = task.getDueDate();
+      if (!dueDate) return false;
+      const taskDueDate = new Date(dueDate);
+      taskDueDate.setHours(0, 0, 0, 0);
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      return taskDueDate < today;
+    }).length;
+    
+    const todayCount = urgentTasks.filter(task => {
+      // 完了済みまたは繰り返しタスクは除外
+      if (task.isCompleted() || task.isRecurring()) return false;
+      
+      const dueDate = task.getDueDate();
+      if (!dueDate) return false;
+      const taskDueDate = new Date(dueDate);
+      taskDueDate.setHours(0, 0, 0, 0);
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      return taskDueDate.getTime() === today.getTime();
+    }).length;
+    
+    console.log(`\n=== 内訳（処理対象のみ） ===`);
+    console.log(`期限切れタスク: ${overdueCount}個`);
+    console.log(`本日期限タスク: ${todayCount}個`);
+    
+  } catch (mainError) {
+    console.error(`メインエラー: ${mainError.message}`);
+  }
+}
+
+// 実際のRemember The Milkの優先度値を確認する関数
+async function checkPriorityValues() {
+  console.log("=== 優先度値の確認 ===");
+  
+  const tasks = await rtm.getTasks();
+  const prioritySet = new Set();
+  
+  for (const task of tasks.slice(0, 10)) { // 最初の10タスクのみチェック
+    const priority = task.getPriority();
+    if (priority) {
+      prioritySet.add(priority);
+    }
+  }
+  
+  console.log("発見された優先度値:");
+  prioritySet.forEach(priority => {
+    console.log(`- ${priority}`);
+  });
+}
+
+// メイン関数を実行
+// 拡張版（期限切れ+本日期限）を実行
+setOverdueAndTodayTasksHighPriority();
+
+// 基本版（本日期限のみ）を実行したい場合は、上記をコメントアウトして下記を有効にしてください
+// setTodayTasksHighPriority();
+
+// 基本版（本日期限のみ）を実行したい場合は、上記をコメントアウトして下記を有効にしてください
+// setTodayTasksHighPriority();
